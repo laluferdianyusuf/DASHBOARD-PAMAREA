@@ -7,7 +7,9 @@ import {
   deletePatrolSchedule,
   getMonthlyRoster,
   getPatrolScheduleById,
+  getPatrolScheduleRoute,
   getPatrolSchedules,
+  reorderPatrolScheduleRoute,
   unarchivePatrolSchedule,
   updatePatrolSchedule,
 } from "../../services/schedule/patrol-schedule.service";
@@ -15,6 +17,7 @@ import type {
   AddScheduleAssignmentPayload,
   CreatePatrolSchedulePayload,
   MonthlyRosterQuery,
+  ReorderScheduleRoutePayload,
   RosterUser,
   UpdatePatrolSchedulePayload,
 } from "../../types";
@@ -117,6 +120,45 @@ export const useUpdatePatrolSchedule = () => {
           queryKey: ["patrol-schedule", variables.id],
         }),
 
+        queryClient.invalidateQueries({
+          queryKey: ["patrol-schedule-assignments"],
+        }),
+      ]);
+    },
+  });
+};
+
+export const useGetPatrolScheduleRoute = (scheduleId: string) => {
+  return useQuery({
+    queryKey: ["patrol-schedule-route", scheduleId],
+    queryFn: () => getPatrolScheduleRoute(scheduleId),
+    enabled: Boolean(scheduleId),
+  });
+};
+
+export const useReorderPatrolScheduleRoute = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      scheduleId,
+      payload,
+    }: {
+      scheduleId: string;
+      payload: ReorderScheduleRoutePayload;
+    }) => reorderPatrolScheduleRoute(scheduleId, payload),
+
+    onSuccess: async (_data, variables) => {
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["patrol-schedules"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["patrol-schedule", variables.scheduleId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["patrol-schedule-route", variables.scheduleId],
+        }),
         queryClient.invalidateQueries({
           queryKey: ["patrol-schedule-assignments"],
         }),

@@ -68,6 +68,42 @@ export interface PatrolSchedule {
 //   }[];
 // }
 
+export interface ReorderScheduleRoutePoint {
+  patrolPointId: string;
+  required: boolean;
+}
+
+export interface ReorderScheduleRoutePayload {
+  points: ReorderScheduleRoutePoint[];
+}
+
+export interface ReorderScheduleRouteResponse {
+  message?: string;
+  scheduleId?: string;
+  totalPoints?: number;
+  totalAssignments?: number;
+  totalRounds?: number;
+  totalCheckpoints?: number;
+  points?: ReorderScheduleRoutePoint[];
+}
+
+export interface PatrolScheduleRoutePoint {
+  id: string;
+  patrolPointId: string;
+  code: string;
+  name: string;
+  sequence: number;
+  required: boolean;
+}
+
+export interface PatrolScheduleRouteResponse {
+  scheduleId: string;
+  scheduleName: string;
+  status: string;
+  source: string;
+  points: PatrolScheduleRoutePoint[];
+}
+
 export interface PatrolScheduleListItem extends Omit<
   PatrolSchedule,
   "site" | "points" | "dates" | "assignments"

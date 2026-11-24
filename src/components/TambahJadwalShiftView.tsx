@@ -1,12 +1,15 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 
 import axios from "axios";
 
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
   CalendarDays,
   Check,
   Clock,
+  ListOrdered,
   MapPin,
   MoreHorizontal,
   Plus,
@@ -27,8 +30,10 @@ import {
   useArchivePatrolSchedule,
   useCreatePatrolSchedule,
   useDeletePatrolSchedule,
+  useGetPatrolScheduleRoute,
   usePatrolScheduleActivate,
   usePatrolSchedules,
+  useReorderPatrolScheduleRoute,
   useUnarchivePatrolSchedule,
   useUpdatePatrolSchedule,
 } from "../hooks/schedule/usePatrolSchedules";
@@ -132,6 +137,14 @@ interface ScheduleForm {
   enforceSequence: boolean;
 }
 
+interface ReorderPointItem {
+  patrolPointId: string;
+  code: string;
+  name: string;
+  sequence: number;
+  required: boolean;
+}
+
 const INITIAL_FORM: ScheduleForm = {
   name: "",
   startTime: "07:00",
@@ -208,11 +221,13 @@ export const TambahJadwalShiftView: React.FC<TambahJadwalShiftViewProps> = ({
     isError: isSchedulesError,
     refetch: refetchSchedules,
   } = usePatrolSchedules();
+
   const {
     data: patrolPoints,
     isLoading: isLoadingPoints,
     isError: isPointsError,
   } = usePatrolPoints();
+
   const { data: scheduleAssignments, isLoading: isLoadingAssignments } =
     useGetScheduleAssignments();
   const { data: securityUsers, isLoading: isLoadingUsers } = useSecurityUsers();
@@ -233,6 +248,8 @@ export const TambahJadwalShiftView: React.FC<TambahJadwalShiftViewProps> = ({
     useArchivePatrolSchedule();
   const { mutateAsync: unarchiveSchedule, isPending: isUnarchiving } =
     useUnarchivePatrolSchedule();
+  const { mutateAsync: reorderScheduleRoute, isPending: isReorderingRoute } =
+    useReorderPatrolScheduleRoute();
 
   const schedules = patrolSchedules?.data ?? [];
 
@@ -244,6 +261,20 @@ export const TambahJadwalShiftView: React.FC<TambahJadwalShiftViewProps> = ({
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+
+  const [reorderDialogOpen, setReorderDialogOpen] = useState(false);
+  const [reorderPoints, setReorderPoints] = useState<ReorderPointItem[]>([]);
+  const [reorderScheduleId, setReorderScheduleId] = useState<string | null>(
+    null,
+  );
+
+  const {
+    data: reorderRouteData,
+    isLoading: isLoadingReorderRoute,
+    isFetching: isFetchingReorderRoute,
+    isError: isReorderRouteError,
+    refetch: refetchReorderRoute,
+  } = useGetPatrolScheduleRoute(reorderScheduleId ?? "");
 
   const [dialogMode, setDialogMode] = useState<DialogMode>(null);
 
@@ -292,6 +323,34 @@ export const TambahJadwalShiftView: React.FC<TambahJadwalShiftViewProps> = ({
   const [success, setSuccess] = useState("");
 
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!reorderDialogOpen || !reorderScheduleId || !reorderRouteData) {
+      return;
+    }
+
+    if (reorderRouteData.scheduleId !== reorderScheduleId) {
+      return;
+    }
+
+    const registeredPoints: ReorderPointItem[] = [...reorderRouteData.points]
+      .sort((a, b) => a.sequence - b.sequence)
+      .map((point) => ({
+        patrolPointId: point.patrolPointId,
+        code: point.code,
+        name: point.name,
+        sequence: point.sequence,
+        required: point.required,
+      }));
+
+    setReorderPoints(registeredPoints);
+
+    if (registeredPoints.length === 0) {
+      setModalError("Jadwal ini belum memiliki titik patroli.");
+    } else {
+      setModalError("");
+    }
+  }, [reorderDialogOpen, reorderScheduleId, reorderRouteData]);
 
   const activePoints = useMemo(() => {
     return points.filter((point) => {
@@ -464,6 +523,74 @@ export const TambahJadwalShiftView: React.FC<TambahJadwalShiftViewProps> = ({
 
   const clearAllPoints = () => {
     setSelectedPointIds([]);
+  };
+
+  const openReorderDialog = (scheduleId: string) => {
+    const schedule = schedules.find((item) => item.id === scheduleId);
+
+    if (!schedule) {
+      setError("Jadwal patroli tidak ditemukan.");
+      return;
+    }
+
+    setReorderScheduleId(scheduleId);
+    setReorderPoints([]);
+    setModalError("");
+    setReorderDialogOpen(true);
+  };
+
+  const moveReorderPoint = (index: number, direction: "up" | "down") => {
+    setReorderPoints((previous) => {
+      const next = [...previous];
+      const targetIndex = direction === "up" ? index - 1 : index + 1;
+
+      if (targetIndex < 0 || targetIndex >= next.length) {
+        return previous;
+      }
+
+      [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
+
+      return next.map((point, position) => ({
+        ...point,
+        sequence: position + 1,
+      }));
+    });
+  };
+
+  const handleSaveReorder = async () => {
+    if (!reorderScheduleId || isReorderingRoute) return;
+
+    if (reorderPoints.length === 0) {
+      setModalError("Minimal harus ada satu titik patroli.");
+      return;
+    }
+
+    try {
+      await reorderScheduleRoute({
+        scheduleId: reorderScheduleId,
+        payload: {
+          points: reorderPoints.map((point) => ({
+            patrolPointId: point.patrolPointId,
+            required: point.required,
+          })),
+        },
+      });
+
+      setSuccess(
+        `Urutan ${reorderPoints.length} titik patroli berhasil diperbarui untuk seluruh jadwal dan putaran.`,
+      );
+
+      setReorderDialogOpen(false);
+      setReorderScheduleId(null);
+      setReorderPoints([]);
+      setModalError("");
+    } catch (err) {
+      console.error("Gagal mengubah urutan titik patroli:", err);
+
+      setModalError(
+        getErrorMessage(err, "Gagal mengubah urutan titik patroli."),
+      );
+    }
   };
 
   const handleCreateSchedule = async (
@@ -1134,6 +1261,14 @@ export const TambahJadwalShiftView: React.FC<TambahJadwalShiftViewProps> = ({
                             </DropdownMenuItem>
 
                             <DropdownMenuItem
+                              onClick={() => openReorderDialog(schedule.id)}
+                              disabled={schedule.status !== "ACTIVE"}
+                            >
+                              <ListOrdered className="mr-2 size-4" />
+                              Ubah Urutan Titik
+                            </DropdownMenuItem>
+
+                            <DropdownMenuItem
                               onClick={() => openAssignUser(schedule.id)}
                             >
                               <Users className="mr-2 size-4" />
@@ -1198,6 +1333,150 @@ export const TambahJadwalShiftView: React.FC<TambahJadwalShiftViewProps> = ({
           </span>
         </div>
       </div>
+
+      <Dialog
+        open={reorderDialogOpen}
+        onOpenChange={(open) => {
+          if (!open && !isReorderingRoute) {
+            setReorderDialogOpen(false);
+            setReorderScheduleId(null);
+            setReorderPoints([]);
+            setModalError("");
+          }
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto rounded sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Ubah Urutan Titik Patroli</DialogTitle>
+
+            <DialogDescription>
+              {schedules.find((item) => item.id === reorderScheduleId)?.name}
+              {" — "}
+              Atur urutan titik patroli yang akan diterapkan ke seluruh
+              assignment dan putaran dalam jadwal ini.
+            </DialogDescription>
+          </DialogHeader>
+
+          {modalError && (
+            <div className="flex items-start gap-2 rounded border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700">
+              <AlertCircle className="mt-0.5 size-4 shrink-0" />
+              <span>{modalError}</span>
+            </div>
+          )}
+
+          <div className="rounded border bg-muted/30 p-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs font-semibold">Daftar Urutan Titik</p>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  Gunakan tombol panah untuk mengubah posisi titik.
+                </p>
+              </div>
+
+              <Badge variant="outline" className="rounded">
+                {reorderPoints.length} Titik
+              </Badge>
+            </div>
+          </div>
+
+          <div className="max-h-[45vh] space-y-2 overflow-y-auto">
+            {reorderPoints.map((point, index) => (
+              <div
+                key={point.patrolPointId}
+                className="flex items-center gap-3 rounded border bg-background p-3"
+              >
+                <div className="flex size-8 shrink-0 items-center justify-center rounded bg-muted text-xs font-semibold">
+                  {index + 1}
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-medium">{point.name}</p>
+
+                  <p className="mt-1 truncate font-mono text-[10px] text-muted-foreground">
+                    {point.code}
+                  </p>
+
+                  {/* <Badge
+                    variant={point.required ? "default" : "secondary"}
+                    className="mt-1 rounded text-[10px]"
+                  >
+                    {point.required ? "Wajib" : "Opsional"}
+                  </Badge> */}
+                </div>
+
+                <div className="flex shrink-0 flex-col gap-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="size-7 rounded"
+                    disabled={index === 0 || isReorderingRoute}
+                    onClick={() => moveReorderPoint(index, "up")}
+                  >
+                    <ArrowUp className="size-3.5" />
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="size-7 rounded"
+                    disabled={
+                      index === reorderPoints.length - 1 || isReorderingRoute
+                    }
+                    onClick={() => moveReorderPoint(index, "down")}
+                  >
+                    <ArrowDown className="size-3.5" />
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 size-4 shrink-0" />
+              <p>
+                Perubahan akan diterapkan secara global pada urutan titik
+                jadwal, seluruh assignment, dan seluruh round yang terkait.
+                Status checkpoint dan riwayat penyelesaian tidak dimaksudkan
+                untuk diubah.
+              </p>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              className="rounded"
+              onClick={() => setReorderDialogOpen(false)}
+              disabled={isReorderingRoute}
+            >
+              Batal
+            </Button>
+
+            <Button
+              type="button"
+              className="rounded bg-[#FED400] text-black hover:bg-yellow-400"
+              onClick={handleSaveReorder}
+              disabled={isReorderingRoute || reorderPoints.length === 0}
+            >
+              {isReorderingRoute ? (
+                <>
+                  <RotateCcw className="mr-2 size-4 animate-spin" />
+                  Menyimpan...
+                </>
+              ) : (
+                <>
+                  <Save className="mr-2 size-4" />
+                  Simpan Urutan
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* DIALOG CREATE SCHEDULE */}
       <Dialog

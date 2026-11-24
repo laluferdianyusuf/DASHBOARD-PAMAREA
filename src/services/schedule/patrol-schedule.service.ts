@@ -10,6 +10,9 @@ import type {
   PatrolSchedule,
   PatrolScheduleListResponse,
   PatrolScheduleMutationResponse,
+  PatrolScheduleRouteResponse,
+  ReorderScheduleRoutePayload,
+  ReorderScheduleRouteResponse,
   RosterUser,
   ScheduleFilterQuery,
   UpdatePatrolSchedulePayload,
@@ -184,6 +187,28 @@ export const updateScheduleAssignment = async (
   const response = await apiClient.patch<PatrolScheduleAssignment>(
     `/patrol-schedules/assignments/${assignmentId}`,
     payload,
+  );
+
+  return response.data;
+};
+
+export const reorderPatrolScheduleRoute = async (
+  scheduleId: string,
+  payload: ReorderScheduleRoutePayload,
+): Promise<ReorderScheduleRouteResponse> => {
+  const response = await apiClient.put<ReorderScheduleRouteResponse>(
+    `/patrol-schedules/${scheduleId}/route`,
+    payload,
+  );
+
+  return response.data;
+};
+
+export const getPatrolScheduleRoute = async (
+  scheduleId: string,
+): Promise<PatrolScheduleRouteResponse> => {
+  const response = await apiClient.get<PatrolScheduleRouteResponse>(
+    `/patrol-schedules/${scheduleId}/route`,
   );
 
   return response.data;
