@@ -44,10 +44,12 @@ import {
   usePatrolHistoryGroupedByUser,
 } from "../hooks/schedule/usePatrolHistory";
 
+import { format } from "date-fns";
+import { id } from "date-fns/locale";
 import { getPatrolHistoryGroupedByUser } from "../services/patrol/patrol-history.service";
 import { getPhotoUrl } from "../utils/getPhoto";
+import { DatePicker } from "./DatePicker";
 import { PaginationComponent } from "./PaginationComponent";
-
 interface RiwayatPatroliViewProps {
   selectedSite: string;
 }
@@ -289,6 +291,8 @@ export const RiwayatPatroliView: React.FC<RiwayatPatroliViewProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("all");
+  const [startDate, setStartDate] = useState<Date | undefined>();
+  const [endDate, setEndDate] = useState<Date | undefined>();
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState("10");
 
@@ -319,8 +323,11 @@ export const RiwayatPatroliView: React.FC<RiwayatPatroliViewProps> = ({
             >["status"],
           }
         : {}),
+
+      ...(startDate ? { startDate: format(startDate, "yyyy-MM-dd") } : {}),
+      ...(endDate ? { endDate: format(endDate, "yyyy-MM-dd") } : {}),
     }),
-    [currentPage, pageSize, searchQuery, selectedStatus],
+    [currentPage, pageSize, searchQuery, selectedStatus, startDate, endDate],
   );
 
   const {
@@ -359,6 +366,8 @@ export const RiwayatPatroliView: React.FC<RiwayatPatroliViewProps> = ({
   const resetFilters = () => {
     setSearchQuery("");
     setSelectedStatus("all");
+    setStartDate(undefined);
+    setEndDate(undefined);
     setCurrentPage(1);
   };
 
@@ -525,46 +534,103 @@ export const RiwayatPatroliView: React.FC<RiwayatPatroliViewProps> = ({
 
         <Separator />
 
-        <div className="my-2 flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <div className="p-3 flex flex-col gap-3 bg-white ">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
 
-            <Input
-              value={searchQuery}
-              onChange={(event) => handleSearchChange(event.target.value)}
-              placeholder="Cari ID sesi, atau security..."
-              className="pl-9"
-            />
+              <Input
+                value={searchQuery}
+                onChange={(event) => handleSearchChange(event.target.value)}
+                placeholder="Cari ID sesi, atau security..."
+                className="pl-9"
+              />
+            </div>
+
+            <Select
+              value={selectedStatus}
+              onValueChange={(value) => handleStatusChange(value ?? "all")}
+            >
+              <SelectTrigger className="w-full lg:w-[190px]">
+                <SelectValue placeholder="Filter status">
+                  {selectedStatus === "all" && "Semua Status"}
+                  {selectedStatus === "SUBMITTED" && "Selesai"}
+                  {selectedStatus === "FAILED" && "Gagal"}
+                  {selectedStatus === "CANCELLED" && "Dibatalkan"}
+                  {selectedStatus === "IN_PROGRESS" && "Berlangsung"}
+                </SelectValue>
+              </SelectTrigger>
+
+              <SelectContent>
+                <SelectItem value="all">Semua Status</SelectItem>
+                <SelectItem value="SUBMITTED">Selesai</SelectItem>
+                <SelectItem value="FAILED">Gagal</SelectItem>
+                <SelectItem value="CANCELLED">Dibatalkan</SelectItem>
+                <SelectItem value="IN_PROGRESS">Berlangsung</SelectItem>
+              </SelectContent>
+            </Select>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:w-auto">
+              <div className="space-y-1.5">
+                <DatePicker
+                  value={startDate}
+                  onChange={(date) => {
+                    setStartDate(date);
+                    setCurrentPage(1);
+
+                    if (date && endDate && date > endDate) {
+                      setEndDate(undefined);
+                    }
+                  }}
+                  placeholder="Tanggal mulai"
+                  className="w-full sm:w-[175px]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <DatePicker
+                  value={endDate}
+                  onChange={(date) => {
+                    setEndDate(date);
+                    setCurrentPage(1);
+                  }}
+                  placeholder="Tanggal selesai"
+                  disabled={!startDate}
+                  className="w-full sm:w-[175px]"
+                />
+              </div>
+            </div>
+
+            {(searchQuery ||
+              selectedStatus !== "all" ||
+              startDate ||
+              endDate) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={resetFilters}
+                className="shrink-0"
+              >
+                <RotateCcw className="mr-2 size-4" />
+                Reset
+              </Button>
+            )}
           </div>
 
-          <Select
-            value={selectedStatus}
-            onValueChange={(value) => handleStatusChange(value ?? "all")}
-          >
-            <SelectTrigger className="w-full sm:w-[210px]">
-              <SelectValue placeholder="Filter status">
-                {selectedStatus === "all" && "Semua Status"}
-                {selectedStatus === "SUBMITTED" && "Selesai"}
-                {selectedStatus === "FAILED" && "Gagal"}
-                {selectedStatus === "CANCELLED" && "Dibatalkan"}
-                {selectedStatus === "IN_PROGRESS" && "Berlangsung"}
-              </SelectValue>
-            </SelectTrigger>
+          {(startDate || endDate) && (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span>Periode:</span>
 
-            <SelectContent>
-              <SelectItem value="all">Semua Status</SelectItem>
-              <SelectItem value="SUBMITTED">Selesai</SelectItem>
-              <SelectItem value="FAILED">Gagal</SelectItem>
-              <SelectItem value="CANCELLED">Dibatalkan</SelectItem>
-              <SelectItem value="IN_PROGRESS">Berlangsung</SelectItem>
-            </SelectContent>
-          </Select>
-
-          {(searchQuery || selectedStatus !== "all") && (
-            <Button variant="ghost" size="sm" onClick={resetFilters}>
-              <RotateCcw className="mr-2 size-4" />
-              Reset
-            </Button>
+              <Badge variant="secondary" className="font-normal">
+                {startDate
+                  ? format(startDate, "dd MMM yyyy", { locale: id })
+                  : "Awal"}
+                {" - "}
+                {endDate
+                  ? format(endDate, "dd MMM yyyy", { locale: id })
+                  : "Sekarang"}
+              </Badge>
+            </div>
           )}
         </div>
 
