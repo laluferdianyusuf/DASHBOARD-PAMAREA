@@ -12,6 +12,108 @@ export interface ExportPatrolHistoryPayload {
   siteId: string;
 }
 
+export type PatrolHistoryExportJobStatus =
+  | "PENDING"
+  | "PROCESSING"
+  | "DONE"
+  | "FAILED";
+
+export interface PatrolHistoryExportJob {
+  id: string;
+  status: PatrolHistoryExportJobStatus;
+  stage: string;
+  processedPhotos: number;
+  totalPhotos: number;
+  totalPatrols: number;
+  error: string | null;
+}
+
+const getExportErrorMessage = async (
+  error: unknown,
+  fallback: string,
+): Promise<string> => {
+  if (axios.isAxiosError(error)) {
+    let responseData: unknown = error.response?.data;
+
+    if (responseData instanceof Blob) {
+      const text = await responseData.text();
+
+      try {
+        responseData = JSON.parse(text);
+      } catch {
+        responseData = text;
+      }
+    }
+
+    if (
+      typeof responseData === "object" &&
+      responseData !== null &&
+      "message" in responseData
+    ) {
+      const message = (responseData as { message: unknown }).message;
+
+      return Array.isArray(message) ? message.join(", ") : String(message);
+    }
+
+    return error.message || fallback;
+  }
+
+  return error instanceof Error ? error.message : fallback;
+};
+
+export const startPatrolHistoryExport = async (
+  payload: ExportPatrolHistoryPayload,
+): Promise<PatrolHistoryExportJob> => {
+  try {
+    const response = await apiClient.post<PatrolHistoryExportJob>(
+      "/patrols/export-excel",
+      payload,
+    );
+
+    return response.data;
+  } catch (error) {
+    throw new Error(
+      await getExportErrorMessage(error, "Gagal memulai export laporan."),
+    );
+  }
+};
+
+export const getPatrolHistoryExportStatus = async (
+  jobId: string,
+): Promise<PatrolHistoryExportJob> => {
+  try {
+    const response = await apiClient.get<PatrolHistoryExportJob>(
+      `/patrols/export-excel/${jobId}`,
+    );
+
+    return response.data;
+  } catch (error) {
+    throw new Error(
+      await getExportErrorMessage(error, "Gagal mengambil status export."),
+    );
+  }
+};
+
+export const downloadPatrolHistoryExport = async (
+  jobId: string,
+): Promise<Blob> => {
+  try {
+    const response = await apiClient.get(
+      `/patrols/export-excel/${jobId}/download`,
+      {
+        responseType: "blob",
+        timeout: 0,
+      },
+    );
+
+    return response.data;
+  } catch (error) {
+    throw new Error(
+      await getExportErrorMessage(error, "Gagal mengunduh laporan."),
+    );
+  }
+};
+
 export const exportPatrolHistoryExcelByFilter = async (
   payload: ExportPatrolHistoryPayload,
 ): Promise<Blob> => {

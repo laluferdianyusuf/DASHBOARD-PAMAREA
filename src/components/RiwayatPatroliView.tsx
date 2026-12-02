@@ -40,7 +40,7 @@ import {
 } from "@/components/ui/table";
 
 import {
-  useExportPatrolHistory,
+  usePatrolHistoryExportJob,
   usePatrolHistoryGroupedByUser,
 } from "../hooks/schedule/usePatrolHistory";
 
@@ -338,10 +338,11 @@ export const RiwayatPatroliView: React.FC<RiwayatPatroliViewProps> = ({
     error,
     refetch,
   } = usePatrolHistoryGroupedByUser(queryParams);
-
-  const exportMutation = useExportPatrolHistory();
-
-  const isExporting = exportMutation.isPending;
+  const {
+    runExport,
+    job: exportJob,
+    isExporting,
+  } = usePatrolHistoryExportJob();
 
   const logs = useMemo<PatrolRecord[]>(() => {
     return (
@@ -416,11 +417,13 @@ export const RiwayatPatroliView: React.FC<RiwayatPatroliViewProps> = ({
     }
 
     try {
-      const blob = await exportMutation.mutateAsync({
+      const blob = await runExport({
         startDate: exportStartDate,
         endDate: exportEndDate,
         siteId: selectedSite,
       });
+
+      if (!blob) return;
 
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -443,8 +446,12 @@ export const RiwayatPatroliView: React.FC<RiwayatPatroliViewProps> = ({
       }, 1000);
 
       setIsExportDateDialogOpen(false);
-    } catch {
-      alert("Gagal membuat laporan Excel. Silakan coba kembali.");
+    } catch (error) {
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Gagal membuat laporan Excel. Silakan coba kembali.",
+      );
     }
   };
 
@@ -861,6 +868,41 @@ export const RiwayatPatroliView: React.FC<RiwayatPatroliViewProps> = ({
                 tersebut akan ikut diekspor.
               </p>
             </div>
+
+            {isExporting && (
+              <div className="rounded-lg border border-emerald-100 bg-emerald-50 p-3">
+                <p className="text-xs font-medium text-emerald-700">
+                  {exportJob?.stage ?? "Memulai export"}
+                </p>
+
+                {exportJob && exportJob.totalPhotos > 0 && (
+                  <>
+                    <div className="mt-2 h-2 overflow-hidden rounded-full bg-emerald-100">
+                      <div
+                        className="h-full bg-emerald-600 transition-all"
+                        style={{
+                          width: `${Math.round(
+                            (exportJob.processedPhotos /
+                              exportJob.totalPhotos) *
+                              100,
+                          )}%`,
+                        }}
+                      />
+                    </div>
+
+                    <p className="mt-1 text-xs text-emerald-700">
+                      Foto {exportJob.processedPhotos} dari{" "}
+                      {exportJob.totalPhotos}
+                    </p>
+                  </>
+                )}
+
+                <p className="mt-2 text-xs text-emerald-700">
+                  Proses ini bisa memakan waktu beberapa menit. Jangan tutup
+                  halaman ini.
+                </p>
+              </div>
+            )}
 
             {exportStartDate && exportEndDate && (
               <div className="rounded-lg bg-slate-50 p-3">

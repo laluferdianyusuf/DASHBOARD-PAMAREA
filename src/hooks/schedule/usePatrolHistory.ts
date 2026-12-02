@@ -1,24 +1,32 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
+  downloadPatrolHistoryExport,
   exportPatrolHistoryExcel,
   exportPatrolHistoryExcelByFilter,
   ExportPatrolHistoryPayload,
+  getPatrolHistoryExportStatus,
   getPatrolHistoryGroupedByUser,
+  PatrolHistoryExportJob,
+  startPatrolHistoryExport,
 } from "../../services/patrol/patrol-history.service";
 
 import type {
   PatrolHistoryGroupedByUserParams,
   PatrolHistoryQuery,
 } from "../../types/patrol/patrol-history";
+
 type ExportParams = Pick<
   PatrolHistoryQuery,
   "search" | "status" | "startDate" | "endDate"
 >;
 
-/**
- * Mengambil riwayat patroli yang dikelompokkan berdasarkan user.
- */
+const POLL_INTERVAL_MS = 2000;
+
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 export const usePatrolHistoryGroupedByUser = (
   params: PatrolHistoryGroupedByUserParams = {},
 ) => {
@@ -31,6 +39,62 @@ export const usePatrolHistoryGroupedByUser = (
 
     staleTime: 30_000,
   });
+};
+
+export const usePatrolHistoryExportJob = () => {
+  const [job, setJob] = useState<PatrolHistoryExportJob | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const runExport = useCallback(
+    async (payload: ExportPatrolHistoryPayload): Promise<Blob | null> => {
+      setIsExporting(true);
+
+      try {
+        let current = await startPatrolHistoryExport(payload);
+
+        if (isMountedRef.current) setJob(current);
+
+        while (
+          current.status === "PENDING" ||
+          current.status === "PROCESSING"
+        ) {
+          await sleep(POLL_INTERVAL_MS);
+
+          if (!isMountedRef.current) return null;
+
+          current = await getPatrolHistoryExportStatus(current.id);
+
+          setJob(current);
+        }
+
+        if (current.status === "FAILED") {
+          throw new Error(
+            current.error ??
+              "Gagal membuat laporan Excel. Silakan coba kembali.",
+          );
+        }
+
+        return await downloadPatrolHistoryExport(current.id);
+      } finally {
+        if (isMountedRef.current) {
+          setIsExporting(false);
+          setJob(null);
+        }
+      }
+    },
+    [],
+  );
+
+  return { runExport, job, isExporting };
 };
 
 export const useExportPatrolHistory = () => {
